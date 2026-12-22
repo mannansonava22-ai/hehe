@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rose Bouquet</title>
+<meta name="claude:search" content="A cinematic animated pink rose bouquet in a diamond-art pixel style: stems grow, leaves spiral open, roses rotate in and bloom, kraft paper wraps and a pink bow ties, with floating petals on a dark background. Renders on a small canvas scaled up with dithering.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  /* The stage keeps the 252:350 ratio and is centered; JS sizes it and sets --s (screen px per art pixel) */
+  #wrap{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%)}
+  canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+  /* Diamond-drill bead texture: one round bead + dark grout per art pixel */
+  #drill{position:absolute;inset:0;pointer-events:none;background-size:var(--s) var(--s);
+    background-image:radial-gradient(circle at 42% 38%,rgba(255,255,255,.13) 0 26%,rgba(255,255,255,0) 46%,rgba(0,0,0,.32) 78%)}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="252" height="350"></canvas><div id="drill"></div></div>
+<script>
+/* ============================ SETUP: low-res canvas, drawn in 720x1000 "design" units ============================ */
+const W=252,H=350,K=W/720,$=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d',{willReadFrequently:true}),wrap=$('wrap');
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),seg=(t,a,b)=>clamp((t-a)/(b-a));
+const eo=x=>1-Math.pow(1-x,3), eio=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2, eb=x=>1+2.4*Math.pow(x-1,3)+1.4*Math.pow(x-1,2);
+let seed=23; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;   // seeded: identical every loop
+const T=22;                                                             // loop length (seconds)
+function fit(){const h=Math.min(innerHeight,innerWidth*H/W);wrap.style.width=(h*W/H)+'px';wrap.style.height=h+'px';wrap.style.setProperty('--s',(h/H)+'px')}
+addEventListener('resize',fit);fit();
+
+/* gradients are created once; the canvas applies them in whatever transform is active at paint time */
+const lg=(x0,y0,x1,y1,st)=>{const g=ctx.createLinearGradient(x0,y0,x1,y1);st.forEach(([o,c])=>g.addColorStop(o,c));return g};
+// Rose petal gradients live in UNIT space (petal base y=0 -> rim y=-1): dark crimson base, deep pink body, pale curled rim
+const RG=[['#6e1428','#c0405a','#ea7a88','#f8b2b2','#fee2dc'],['#5c1024','#ab3350','#dc6376','#f29ea4','#fcd0cc'],['#80203a','#d1566c','#f08c96','#fabfbb','#ffe9e4']]
+  .map(c=>lg(0,0,0,-1,c.map((x,i)=>[[0,.3,.7,.93,1][i],x])));
+const G={
+  lfD:lg(-34,0,34,0,[[0,'#10331a'],[.5,'#2b6a30'],[1,'#12361b']]),lfB:lg(-34,0,34,0,[[0,'#1d5424'],[.5,'#6fae4c'],[1,'#1c5025']]),
+  rlD:lg(-.5,0,.5,0,[[0,'#123a1c'],[.5,'#2f7433'],[1,'#143c1e']]),rlB:lg(-.5,0,.5,0,[[0,'#1f5a26'],[.5,'#78b852'],[1,'#1d5427']]),
+  pB:lg(0,380,0,812,[[0,'#241910'],[1,'#5a4229']]),
+  pL:lg(180,395,350,812,[[0,'#cba577'],[.55,'#a07e55'],[1,'#6d5233']]),pR:lg(545,398,380,812,[[0,'#b8935f'],[.6,'#8a6a45'],[1,'#5a432b']]),
+  pSh:lg(0,395,0,600,[[0,'rgba(20,10,5,.6)'],[1,'rgba(20,10,5,0)']]),tw:lg(290,0,430,0,[[0,'#a98457'],[.45,'#e3be8a'],[1,'#977349']]),
+  rib:lg(230,760,490,860,[[0,'#f4b4ae'],[1,'#c97576']]),ray:lg(0,0,0,1000,[[0,'rgba(241,197,138,.2)'],[.7,'rgba(197,138,74,.05)'],[1,'rgba(197,138,74,0)']])
+};
+const P=s=>new Path2D(s);
+/* ROSE GEOMETRY (unit space, rose radius = 1): a round, notched petal plus a curled-rim highlight and an Archimedean spiral for the heart */
+const PETAL=P('M0,0 C-.48,-.22 -.52,-.8 -.25,-.97 Q0,-1.1 .25,-.97 C.52,-.8 .48,-.22 0,0Z'),RIMP=P('M-.24,-.96 Q0,-1.09 .24,-.96');
+let sp='';for(let a=0;a<=10.2;a+=.3)sp+=(a?'L':'M')+(.03*a*Math.cos(a)).toFixed(3)+','+(.03*a*Math.sin(a)).toFixed(3);
+const SPIR=P(sp),LAY=[{n:6,len:1,w:1.25},{n:5,len:.8,w:1.2},{n:4,len:.6,w:1.2},{n:3,len:.4,w:1.3}];      // outer -> inner petal rings
+const PP={back:P('M185,392 C260,368 460,368 540,395 C520,520 440,700 408,812 L312,812 C280,700 205,520 185,392Z'),
+  fl:P('M180,395 C215,432 300,472 372,522 C352,622 330,742 312,812 C230,690 195,520 180,395Z'),
+  fr:P('M545,398 C505,442 430,482 372,522 C385,622 395,742 410,812 C490,690 540,520 545,398Z'),
+  el:P('M164,404 C206,454 290,494 372,542 L372,522 C300,472 215,432 180,395Z'),er:P('M562,408 C500,464 430,502 372,542 L372,522 C430,482 505,442 545,398Z'),
+  tw:P('M316,808 C312,840 296,868 290,906 C322,928 398,928 430,906 C424,868 408,840 404,808Z')};
+const sp2=a=>a.map(s=>{const q=s.split('|');return{p:P(q[0]),c:q[1],o:+q[2]||1}});
+const FOLDS=sp2(['M372,522 C352,622 330,742 312,812|#3a2916|.6','M372,522 C385,622 395,742 410,812|#3a2916|.55','M200,450 C240,520 290,610 322,760|#4a3520|.45','M232,440 C270,530 312,620 336,770|#e8c999|.35','M525,452 C490,530 445,620 398,770|#4a3520|.45','M488,452 C455,530 425,640 392,780|#e8c999|.3','M250,500 C300,520 340,560 360,600|#3a2916|.4','M480,505 C430,525 395,565 372,610|#3a2916|.4']);
+const PLEATS=sp2(['M330,822 C322,860 316,890 312,916|#7a5a35','M352,826 C350,864 350,896 350,924|#7a5a35','M376,826 C380,864 384,896 388,924|#7a5a35','M400,820 C404,860 410,890 414,914|#7a5a35','M340,820 C336,856 330,886 326,912|#f3d6a6','M388,820 C392,856 398,886 402,912|#f3d6a6']);
+// Kraft-paper fibres: hundreds of short random strokes baked into two paths (dark + light), clipped to the flaps each frame
+let fd='',fli='';for(let i=0;i<340;i++){const x=170+rnd()*390,y=400+rnd()*410,l=7+rnd()*22,an=1.57+(rnd()-.5)*.9,seg2=`M${x.toFixed(0)},${y.toFixed(0)}l${(Math.cos(an)*l).toFixed(0)},${(Math.sin(an)*l).toFixed(0)}`;i%2?fd+=seg2:fli+=seg2}
+const FIBD=P(fd),FIBL=P(fli);
+const LEAF=P('M0,0 C34,-156 30,-390 4,-520 C-24,-364 -34,-156 0,0Z'),RIB=P('M0,-6 C4,-210 3,-420 4,-506');
+// Serrated rose leaflet (unit length 1) with veins
+let ld='M0,0';const pts=[];for(let i=0;i<=16;i++){const t=i/16;pts.push([.46*Math.sin(Math.PI*Math.pow(t,.75))+(i%2?.05:0)*Math.sin(Math.PI*t),-t])}
+pts.forEach(p=>ld+=`L${p[0].toFixed(3)},${p[1].toFixed(3)}`);for(let i=16;i>=0;i--)ld+=`L${(-pts[i][0]).toFixed(3)},${pts[i][1].toFixed(3)}`;
+const RLEAF=P(ld+'Z'),VEIN=P('M0,0L0,-.95M0,-.2L.3,-.4M0,-.2L-.3,-.4M0,-.45L.34,-.68M0,-.45L-.34,-.68M0,-.7L.22,-.86M0,-.7L-.22,-.86');
+const BOWL=P('M360,810 C318,760 232,758 236,806 C240,846 322,838 360,814Z'),BOWR=P('M360,810 C402,760 488,758 484,806 C480,846 398,838 360,814Z');
+const TAILL=P('M356,816 C336,858 308,896 278,938 L306,948 C330,908 356,868 368,822Z'),TAILR=P('M364,816 C384,858 412,896 442,938 L414,948 C390,908 364,868 352,822Z');
+const KNOT=P('M348,796 H372 Q380,796 380,806 V814 Q380,824 372,824 H348 Q340,824 340,814 V806 Q340,796 348,796Z'),BAND=P('M314,806 C340,822 380,822 406,806');
+
+/* ============================ SCENE DATA ============================ */
+// Roses sit on a 3D dome (al = angle around the vertical axis, R3 = radius). Every rose has its own petal count jitter, size, tilt, tint, orbit and bloom schedule.
+const TU=[[360,150],[285,180],[435,178],[215,228],[320,222],[405,225],[500,235],[175,300],[265,295],[360,298],[455,296],[545,308],[225,365],[310,372],[410,372],[495,362]];
+const domeR=y=>90+(y-150)*.55;
+const roses=TU.map(([x,y])=>({x:360+(x-360)*.86,y})).concat([...Array(8)].map(()=>({x:360,y:170+rnd()*210,back:1})));
+roses.forEach((o,i)=>{o.i=i;o.sc=.88+rnd()*.3;o.flip=rnd()>.5?-1:1;o.ty=.82+rnd()*.18;o.rot=rnd()*6.28;o.vi=Math.floor(rnd()*3);o.dir=rnd()>.5?1:-1;o.sp=rnd()*1.2;o.ph=rnd()*6.28;
+  if(o.back){o.R3=domeR(o.y)+12;o.al=Math.PI*(.62+rnd()*.76)}else{const X=o.x-360;o.R3=Math.max(Math.abs(X)+25,domeR(o.y));o.al=Math.asin(X/o.R3)}
+  o.ts=3+(380-o.y)/230*2.3+(o.back?.5:0);                      // lower flowers start first, the top ones finish last
+  o.pet=LAY.map((L,li)=>[...Array(L.n)].map((_,j)=>({a:j/L.n*6.283+li*.7+rnd()*.6,l:.88+rnd()*.24,w:.85+rnd()*.3,g:rnd()<.2?(o.vi+1)%3:o.vi})));});
+// Rose leaflets between the flowers: orbit + unfold individually, drawn depth-sorted with the roses
+const rleaves=[...Array(11)].map((_,i)=>{const y=330+rnd()*110,o={leaf:1,y,al:(rnd()-.5)*(i%3?2.2:6),sz:40+rnd()*28,tilt:(rnd()-.5)*.5,dir:rnd()>.5?1:-1,bright:i%3==0,ph:rnd()*6.28};o.R3=domeR(y)+38;o.ts=3.4+(420-y)/200*2;return o});
+// Long blade leaves from the video: azimuth `b` around the stem bundle unwinds in a spiral as each leaf unfurls
+const leaves=[...Array(14)].map((_,i)=>({b:i*2.4+.5,tau:.3+rnd()*.5,len:.9+rnd()*.2,wd:.8+rnd()*.5,dir:i%2?1:-1,bright:i%3==0,s0:1.5+i*.12}));
+const gyp=[...Array(15)].map(()=>{const tx=190+rnd()*340,ty=80+rnd()*190;return{tx,ty,d:[...Array(9)].map(()=>({x:tx+(rnd()-.5)*46,y:ty+(rnd()-.2)*34,r:2.6+rnd()*2.2,c:rnd()>.5?'#f1e8c4':'#d9d196'})),ph:rnd()*6}});
+const PCOL=['#eb958f','#e07f7e','#f4a9a2','#d9726f'],PET=P('M0,-8 C6,-5 7,3 0,8 C-7,3 -6,-5 0,-8Z');
+const petals=[...Array(46)].map(()=>({x:rnd()*620+50,s:1+rnd()*1.3,per:9+rnd()*9,ph:rnd(),amp:14+rnd()*36,r:rnd()*6.3,sp:(rnd()-.5)*2,c:PCOL[Math.floor(rnd()*4)]}));
+const sparks=[...Array(26)].map(()=>({x:rnd()*660+30,y:rnd()*900+40,ph:rnd()*6.28,sp:.8+rnd()*1.6}));
+
+/* ROSE RENDERER: four petal rings (outer -> inner) each get a soft occlusion shadow, curled-rim light and outline, then the spiral heart.
+   Bloom opens the OUTER rings last; closed rings are small and twisted tight, so the bud unwinds into a full rose. */
+function drawRose(o,open){
+  ctx.fillStyle='rgba(30,0,15,.38)';ctx.beginPath();ctx.arc(0,0,1.06,0,6.3);ctx.fill();           // contact shadow separates neighbours
+  LAY.forEach((L,li)=>{const oo=eo(seg(open,.4-li*.12,1-li*.2)),sc=.4+.6*oo;
+    ctx.fillStyle='rgba(60,5,30,.3)';ctx.beginPath();ctx.arc(0,0,L.len*sc*.98,0,6.3);ctx.fill();   // ring shadow = depth
+    o.pet[li].forEach(p=>{ctx.save();ctx.rotate(p.a+(1-oo)*.9);ctx.scale(L.len*sc*p.l*L.w*p.w*.95,L.len*sc*p.l);
+      ctx.fillStyle=RG[p.g];ctx.fill(PETAL);ctx.lineWidth=.05;ctx.strokeStyle='rgba(90,10,40,.6)';ctx.stroke(PETAL);
+      ctx.strokeStyle='rgba(255,225,235,.75)';ctx.lineWidth=.07;ctx.stroke(RIMP);ctx.restore()});
+    if(li>0){ctx.fillStyle=`rgba(90,8,36,${.05+li*.07})`;ctx.beginPath();ctx.arc(0,0,L.len*sc,0,6.3);ctx.fill()}});
+  ctx.fillStyle='#7d1a3c';ctx.beginPath();ctx.arc(0,0,.16,0,6.3);ctx.fill();
+  ctx.strokeStyle='rgba(255,170,185,.8)';ctx.lineWidth=.045;ctx.save();ctx.translate(.015,.015);ctx.stroke(SPIR);ctx.restore();ctx.strokeStyle='rgba(60,6,30,.95)';ctx.lineWidth=.06;ctx.stroke(SPIR);                         // spiral heart
+  const h=ctx.createRadialGradient(-.3,-.35,0,-.3,-.35,.6);h.addColorStop(0,'rgba(255,255,255,.35)');h.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=h;ctx.fillRect(-1,-1,2,2);
+}
+
+/* ============================ PIXEL POST-PROCESS: posterize + 4x4 Bayer dither (diamond-art palette feel) ============================ */
+const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+function post(){const id=ctx.getImageData(0,0,W,H),d=id.data,N=11;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4,b=(BAY[(y&3)*4+(x&3)]/16-.5)*.95;
+    for(let c=0;c<3;c++)d[i+c]=clamp(Math.round(d[i+c]/255*(N-1)+b),0,N-1)/(N-1)*255;}
+  ctx.putImageData(id,0,0);}
+
+/* ============================ TIMELINE ============================
+ 0.2-1.4 twisted paper base | 1.0-3.2 paper cone grows | 1.4-5.2 stems grow, one per rose
+ 1.5-6.5 leaves spiral open, bottom to top | 3.0-8.5 heads orbit + roll in (low first, top last) and bloom
+ 3.4-6.8 spotlight + rays | 7.4-9.0 ribbon + bow | 9-20.8 floating petals, subtle sway | 20.8-22 fade, loop */
+function render(t,ft){
+  ctx.setTransform(K,0,0,K,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#000';ctx.fillRect(0,0,720,1000);
+  const gf=Math.min(seg(t,0,.5),1-seg(t,T-1.3,T)),Ls=eo(seg(t,3.4,6.8)),ga=a=>ctx.globalAlpha=gf*a;
+  // --- STAGE 1: spotlight glow + diagonal rays ---
+  ga(Ls);const rg=ctx.createRadialGradient(360,500,0,360,500,480);rg.addColorStop(0,'rgba(128,84,42,.95)');rg.addColorStop(.45,'rgba(62,41,20,.55)');rg.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=rg;ctx.fillRect(0,0,720,1000);
+  ga(Ls*(.85+.15*Math.sin(ft*.7)));ctx.globalCompositeOperation='lighter';ctx.fillStyle=G.ray;
+  [[0,70,520,360],[150,190,640,560],[40,60,330,250]].forEach(([a,b,c,d])=>{ctx.beginPath();ctx.moveTo(a,0);ctx.lineTo(b,0);ctx.lineTo(c,930);ctx.lineTo(d,930);ctx.fill()});
+  ctx.globalCompositeOperation='source-over';
+  // --- camera pull-back: bouquet starts large and settles ---
+  ctx.save();const zm=1+.4*(1-eo(seg(t,1.2,5.2)));ctx.translate(360,880);ctx.scale(zm,zm);ctx.translate(-360,-880);
+  // --- STAGE 2: twisted base ---
+  const ts=eo(seg(t,.2,1.4));ctx.save();ctx.translate(360,910);ctx.scale(.4+.6*ts,ts);ctx.translate(-360,-910);ga(ts);
+  ctx.fillStyle=G.tw;ctx.fill(PP.tw);ctx.lineWidth=3;PLEATS.forEach(l=>{ctx.strokeStyle=l.c;ga(ts*.55);ctx.stroke(l.p)});ctx.restore();
+  // --- paper cone (back layer) ---
+  const ps=eo(seg(t,1,3.2)),pa=clamp(ps*3),pt=()=>{ctx.translate(360,812);ctx.scale(.35+.65*ps,ps);ctx.translate(-360,-812)};
+  ctx.save();pt();ga(pa);ctx.fillStyle=G.pB;ctx.fill(PP.back);ctx.restore();
+  // --- per-flower motion state ---
+  const done=seg(t,9,11);
+  roses.forEach(o=>{const s=seg(t,o.ts,o.ts+2.6),e=eo(s),un=(1-e)*o.dir;o.e=e;o.s=s;
+    const a=o.al+un*(2.4+o.sp)+Math.sin(ft*.35+o.ph)*.03*done;o.Z=o.R3*Math.cos(a);const X=o.R3*Math.sin(a),pp=1+o.Z/1400;
+    o.px=360+X*pp;o.py=o.y+o.Z*.05+(1-e)*80;o.k=o.sc*pp*66*(.25+.75*eb(s));
+    o.sx=.38+.62*Math.abs(Math.cos(un*3.4+Math.sin(ft*.7+o.ph)*.1*done));                 // head yaw while it turns into place
+    o.roll=o.rot+un*2.2+Math.sin(ft*.9+o.ph)*.03*done;o.open=eo(seg(t,o.ts+.9,o.ts+2.9));
+    o.dark=o.Z<0?clamp(-o.Z/o.R3)*.55:0;});
+  // --- STAGE 2: stems grow up, each toward its own (moving) flower head ---
+  roses.forEach((o,i)=>{const g=eo(seg(t,o.ts-1.6,o.ts+.3));if(g<=0)return;const by=o.py+.4*o.k,my=(806+by)/2;
+    const pt3=u=>{const v=1-u;return[v*v*v*360+3*v*v*u*360+3*v*u*u*o.px+u*u*u*o.px,v*v*v*806+3*v*v*u*(my+40)+3*v*u*u*my+u*u*u*by]};
+    ctx.beginPath();for(let n=0;n<=18;n++){const q=pt3(g*n/18);n?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])}
+    ga(1);ctx.lineCap='round';ctx.lineWidth=7;ctx.strokeStyle='#1f4a20';ctx.stroke();ctx.lineWidth=2.4;ctx.strokeStyle=i%2?'#4f8f3e':'#68a548';ctx.stroke();});
+  // --- STAGE 3: leaves unfurl and spiral around the bundle, bottom leaves first ---
+  const shrink=eo(seg(t,4.6,6.2));
+  leaves.forEach((l,i)=>{const g=eo(seg(t,l.s0,l.s0+2.4)),sp=l.dir*(1-eio(seg(t,l.s0,l.s0+3.4)))*4.2,q=l.b+sp+Math.sin(ft*.5+i)*.12*done;
+    if(g<=0)return;const ang=Math.asin(Math.sin(l.tau)*Math.sin(q)),fl=(.12+.88*eo(seg(t,l.s0+.4,l.s0+2.8)))*(.4+.6*Math.abs(Math.cos(q+.6)))*l.wd;
+    ctx.save();ctx.translate(360+22*Math.sin(q),808);ctx.rotate(ang+Math.sin(ft*.8+i)*.02*done);ctx.scale(fl*(.55+.45*g),g*l.len*(1-.36*shrink));
+    ga(1);ctx.fillStyle=l.bright?G.lfB:G.lfD;ctx.fill(LEAF);ctx.lineWidth=3;ctx.strokeStyle='rgba(190,230,150,.4)';ctx.stroke(RIB);ctx.restore();});
+  // --- baby's-breath filler ---
+  const gs=eo(seg(t,3.8,5.4));ga(clamp(gs*1.5));gyp.forEach(g=>{ctx.save();ctx.translate(0,(1-gs)*40);ctx.translate(360,560);ctx.rotate(Math.sin(ft*.6+g.ph)*.012*done);ctx.translate(-360,-560);
+    ctx.strokeStyle='#5f7a3a';ctx.lineWidth=2.6;ctx.beginPath();ctx.moveTo(360,560);ctx.quadraticCurveTo((360+g.tx)/2,(560+g.ty)/2-60,g.tx,g.ty);g.d.forEach(d=>{ctx.moveTo(g.tx,g.ty);ctx.lineTo(d.x,d.y)});ctx.stroke();
+    g.d.forEach(d=>{ctx.fillStyle=d.c;ctx.beginPath();ctx.arc(d.x,d.y,d.r,0,6.3);ctx.fill()});ctx.restore()});
+  // --- STAGES 4-5: roses (orbit + roll into place, then petal rings open) and rose leaflets, far first / near last ---
+  rleaves.forEach(l=>{const s=seg(t,l.ts,l.ts+2.2),e=eo(s),un=(1-e)*l.dir,a=l.al+un*2.6+Math.sin(ft*.4+l.ph)*.04*done;l.s=s;l.Z=l.R3*Math.cos(a);
+    const pp=1+l.Z/1400;l.px=360+l.R3*Math.sin(a)*pp;l.py=l.y+l.Z*.05+(1-e)*60;l.k=l.sz*pp*(.2+.8*eb(s));l.fl=.15+.85*e;
+    l.rot=Math.sin(a)*1.0+l.tilt+un*1.6+Math.sin(ft*.9+l.ph)*.05*done;});
+  roses.concat(rleaves).sort((a,b)=>a.Z-b.Z).forEach(o=>{if(o.s<=0)return;ctx.save();ctx.translate(o.px,o.py);ga(clamp(o.s*5));
+    if(o.leaf){ctx.rotate(o.rot);ctx.scale(o.k*o.fl*.9,o.k);ctx.fillStyle=o.bright?G.rlB:G.rlD;ctx.fill(RLEAF);ctx.lineWidth=.035;ctx.strokeStyle='rgba(200,235,160,.45)';ctx.stroke(VEIN);ctx.strokeStyle='rgba(8,30,12,.6)';ctx.stroke(RLEAF)}
+    else{ctx.rotate(o.roll);ctx.scale(o.k*o.flip*o.sx,o.k*o.ty);drawRose(o,o.open);if(o.dark>0){ctx.fillStyle=`rgba(20,0,10,${o.dark})`;ctx.beginPath();ctx.arc(0,0,1.05,0,6.3);ctx.fill()}}
+    ctx.restore();});
+  // --- paper cone (front flaps, layered edges, folds, shading under the flowers) ---
+  ctx.save();pt();ga(pa);ctx.fillStyle=G.pL;ctx.fill(PP.fl);ctx.fillStyle=G.pR;ctx.fill(PP.fr);ctx.fillStyle=G.pSh;ctx.fill(PP.fl);ctx.fill(PP.fr);
+  [PP.fl,PP.fr].forEach(p=>{ctx.save();ctx.clip(p);ga(pa);ctx.lineWidth=2;ctx.strokeStyle='rgba(60,35,15,.24)';ctx.stroke(FIBD);ctx.strokeStyle='rgba(255,235,190,.22)';ctx.stroke(FIBL);ctx.restore()});
+  ctx.fillStyle='#d9b684';ctx.fill(PP.el);ctx.fillStyle='#c4a06c';ctx.fill(PP.er);
+  ctx.lineWidth=3;ctx.lineCap='round';FOLDS.forEach(f=>{ga(pa*f.o);ctx.strokeStyle=f.c;ctx.stroke(f.p)});
+  ga(pa*.8);ctx.strokeStyle='#ecd0a0';ctx.lineWidth=4;ctx.stroke(P('M180,395 C215,432 300,472 372,522'));ctx.stroke(P('M545,398 C505,442 430,482 372,522'));ctx.restore();
+  // --- STAGE 7: ribbon and bow ---
+  const pop=(a,b)=>eb(seg(t,a,b)),pv=(s,fn)=>{if(s<=0)return;ctx.save();ctx.translate(360,810);ctx.scale(s,s);ctx.translate(-360,-810);ga(clamp(s*3));fn();ctx.restore()};
+  if(t>7.4){ga(1);ctx.strokeStyle='#e8a09b';ctx.lineWidth=14;ctx.setLineDash([110*eo(seg(t,7.4,8)),300]);ctx.stroke(BAND);ctx.setLineDash([])}
+  pv(pop(7.8,8.4),()=>{ctx.fillStyle='#e08d8c';ctx.fill(KNOT)});
+  pv(pop(8,9),()=>{ctx.fillStyle=G.rib;ctx.strokeStyle='#b9615f';ctx.lineWidth=3;[BOWL,BOWR].forEach(p=>{ctx.fill(p);ctx.stroke(p)});
+    ctx.strokeStyle='rgba(251,211,204,.6)';ctx.stroke(P('M340,806 C300,784 262,786 252,806'));ctx.stroke(P('M380,806 C420,784 458,786 468,806'))});
+  pv(pop(8.3,9.2),()=>{ctx.fillStyle=G.rib;ctx.strokeStyle='#b9615f';ctx.lineWidth=3;[TAILL,TAILR].forEach(p=>{ctx.fill(p);ctx.stroke(p)})});
+  ctx.restore();
+  // --- STAGE 8: floating petal chips and sparkles (screen space) ---
+  petals.forEach(p=>{const u=(ft/p.per+p.ph)%1;ctx.save();ctx.translate(p.x+Math.sin(ft*.6+p.ph*6)*p.amp,-30+u*1060);ctx.rotate(p.r+ft*p.sp);
+    ctx.scale(p.s,p.s*(.3+.7*Math.abs(Math.cos(ft*1.1+p.ph*9))));ga(Math.sqrt(Math.sin(Math.PI*u)));ctx.fillStyle=p.c;ctx.fill(PET);ctx.restore()});
+  ctx.fillStyle='#f3deb0';sparks.forEach(s=>{ga(Math.max(0,Math.sin(ft*s.sp+s.ph))*.9*Ls);ctx.fillRect(s.x-5,s.y-1,10,3);ctx.fillRect(s.x-1,s.y-5,3,10)});
+  ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;post();
+}
+/* ============================ MAIN LOOP ( add ?t=8 to the address to freeze on one moment ) ============================ */
+const fixed=new URLSearchParams(location.search).get('t');
+if(fixed!==null)render(+fixed,+fixed+20);else{const t0=performance.now();(function f(now){render(((now-t0)/1000)%T,now/1000);requestAnimationFrame(f)})(t0)}
+</script>
+</body>
+</html>
